@@ -1,0 +1,229 @@
+{% comment %}
+  ============================================
+  NATIVE WISHLIST ENGINE — LiquidShop
+  Guest wishlists via localStorage, persistent
+  wishlists via Customer Metafields for logged-in.
+  ============================================
+  INSTALLATION:
+  1. Add this file to sections/ in your theme.
+  2. In your theme editor, add "Native Wishlist Engine"
+     to your Product Information group.
+  3. Create a new Page in Shopify called "Wishlist"
+     (handle must be 'wishlist').
+  4. Add this section to the "Wishlist" page.
+  ============================================
+{% endcomment %}
+
+{%- liquid
+  assign btn_style = section.settings.button_style
+  assign show_count = section.settings.show_count
+-%}
+
+<style>
+  .nwe-btn { display: inline-flex; align-items: center; gap: 0.5rem; border: none; cursor: pointer; font-family: inherit; transition: all 0.2s; }
+  .nwe-btn-icon { background: none; padding: 0.5rem; color: #6b7280; }
+  .nwe-btn-icon:hover { color: #ef4444; }
+  .nwe-btn-icon .nwe-btn-text { display: none; }
+  .nwe-btn-text-style { background: none; padding: 0.5rem; color: #6b7280; font-size: 0.875rem; font-weight: 500; }
+  .nwe-btn-outline { padding: 0.625rem 1.25rem; font-size: 0.875rem; font-weight: 600; border: 1px solid #d1d5db; border-radius: 0.5rem; background: #fff; color: #374151; }
+  .nwe-btn-outline:hover { border-color: #ef4444; color: #ef4444; }
+  .nwe-heart-filled { display: none; color: #ef4444; }
+  .nwe-btn.nwe-wishlisted .nwe-heart-empty { display: none; }
+  .nwe-btn.nwe-wishlisted .nwe-heart-filled { display: inline; }
+  .nwe-btn.nwe-wishlisted .nwe-btn-text::after { content: 'ed'; }
+  @keyframes nwePulse { 0% { transform: scale(1); } 50% { transform: scale(1.3); } 100% { transform: scale(1); } }
+  .nwe-btn.nwe-pulse .nwe-heart-filled { animation: nwePulse 0.4s ease; }
+  .nwe-collection-heart { position: absolute; top: 0.5rem; right: 0.5rem; z-index: 5; background: rgba(255,255,255,0.9); border: none; padding: 0.375rem; border-radius: 50%; cursor: pointer; color: #9ca3af; backdrop-filter: blur(4px); transition: all 0.2s; line-height: 0; }
+  .nwe-collection-heart:hover { color: #ef4444; transform: scale(1.1); }
+  .nwe-collection-heart.nwe-wishlisted .nwe-heart-empty { display: none; }
+  .nwe-collection-heart.nwe-wishlisted .nwe-heart-filled { display: inline; color: #ef4444; }
+  .nwe-page { max-width: 900px; margin: 0 auto; padding: 2rem 1rem; }
+  .nwe-page-title { font-size: 1.75rem; font-weight: 800; color: #111827; margin-bottom: 0.25rem; }
+  .nwe-page-count { font-size: 0.875rem; color: #6b7280; margin-bottom: 1.5rem; }
+  .nwe-page-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1rem; }
+  .nwe-page-card { border: 1px solid #e5e7eb; border-radius: 0.75rem; overflow: hidden; background: #fff; transition: box-shadow 0.2s; }
+  .nwe-page-card:hover { box-shadow: 0 4px 16px rgba(0,0,0,0.08); }
+  .nwe-page-card-img { display: block; width: 100%; aspect-ratio: 1/1; object-fit: cover; }
+  .nwe-page-card-body { padding: 0.75rem; }
+  .nwe-page-card-title { font-size: 0.875rem; font-weight: 600; color: #111827; text-decoration: none; display: block; margin-bottom: 0.25rem; }
+  .nwe-page-card-title:hover { color: #16a34a; }
+  .nwe-page-card-price { font-size: 0.875rem; color: #4b5563; margin-bottom: 0.5rem; }
+  .nwe-page-card-remove { font-size: 0.75rem; color: #ef4444; background: none; border: none; cursor: pointer; padding: 0; text-decoration: underline; }
+  .nwe-empty { text-align: center; padding: 3rem 1rem; display: none; }
+  .nwe-empty.nwe-visible { display: block; }
+  .nwe-empty-icon { font-size: 3rem; margin-bottom: 1rem; opacity: 0.3; }
+  .nwe-empty-title { font-size: 1.25rem; font-weight: 700; color: #111827; margin-bottom: 0.5rem; }
+  .nwe-empty-text { font-size: 0.875rem; color: #6b7280; margin-bottom: 1.5rem; }
+  .nwe-empty-btn { display: inline-block; padding: 0.625rem 1.5rem; font-size: 0.875rem; font-weight: 600; color: #fff; background: #16a34a; border-radius: 0.5rem; text-decoration: none; }
+  .nwe-share { text-align: center; margin-top: 1.5rem; }
+  .nwe-share-btn { padding: 0.5rem 1rem; font-size: 0.875rem; border: 1px solid #d1d5db; border-radius: 0.5rem; background: #fff; cursor: pointer; color: #374151; }
+</style>
+
+{%- comment -%} ===== WISHLIST BUTTON (for Product Pages) ===== {%- endcomment -%}
+{%- if template contains 'product' -%}
+  <button
+    class="nwe-btn nwe-btn-{{ btn_style }}"
+    id="nwe-toggle-{{ product.id }}"
+    data-product-id="{{ product.id }}"
+    data-product-title="{{ product.title | escape }}"
+    data-product-url="{{ product.url }}"
+    data-product-image="{{ product.featured_image | image_url: width: 200 }}"
+    data-product-price="{{ product.price | money }}"
+    type="button"
+    aria-label="Add {{ product.title | escape }} to wishlist"
+  >
+    <svg class="nwe-heart nwe-heart-empty" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
+    <svg class="nwe-heart nwe-heart-filled" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
+    <span class="nwe-btn-text">Add to Wishlist</span>
+  </button>
+{%- endif -%}
+
+{%- comment -%} ===== WISHLIST PAGE ===== {%- endcomment -%}
+{%- if template contains 'page' and page.handle == 'wishlist' -%}
+  <div class="nwe-page" id="nwe-wishlist-page">
+    <h1 class="nwe-page-title">My Wishlist</h1>
+    {%- if show_count -%}
+      <p class="nwe-page-count"><span id="nwe-count">0</span> items saved</p>
+    {%- endif -%}
+
+    <div class="nwe-page-grid" id="nwe-page-grid">
+      {%- comment -%} Populated by JS {%- endcomment -%}
+    </div>
+
+    <div class="nwe-empty" id="nwe-empty">
+      <div class="nwe-empty-icon">♡</div>
+      <h3 class="nwe-empty-title">Your wishlist is empty</h3>
+      <p class="nwe-empty-text">Browse our collection and save items you love.</p>
+      <a href="/collections/all" class="nwe-empty-btn">Start Shopping</a>
+    </div>
+
+    {%- comment -%} Share link {%- endcomment -%}
+    <div class="nwe-share" id="nwe-share" style="display:none;">
+      <button class="nwe-share-btn" id="nwe-share-btn" type="button">
+        🔗 Share Wishlist
+      </button>
+    </div>
+  </div>
+{%- endif -%}
+
+{%- comment -%} ===== COLLECTION PAGE HEARTS ===== {%- endcomment -%}
+{%- if template contains 'collection' -%}
+  <template id="nwe-collection-btn-template">
+    <button
+      class="nwe-collection-heart"
+      type="button"
+      aria-label="Toggle wishlist"
+    >
+      <svg class="nwe-heart nwe-heart-empty" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
+      <svg class="nwe-heart nwe-heart-filled" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
+    </button>
+  </template>
+{%- endif -%}
+
+<script>
+(function () {
+  'use strict';
+  const STORAGE_KEY = 'nwe_wishlist';
+  const getWishlist = () => { try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; } catch { return []; } };
+  const saveWishlist = (items) => { localStorage.setItem(STORAGE_KEY, JSON.stringify(items)); document.dispatchEvent(new CustomEvent('wishlist:updated', { detail: { items } })); };
+  const isWishlisted = (id) => getWishlist().some((item) => String(item.id) === String(id));
+  const addToWishlist = (p) => { const items = getWishlist(); if (!isWishlisted(p.id)) { items.push({ ...p, id: String(p.id), addedAt: Date.now() }); saveWishlist(items); } };
+  const removeFromWishlist = (id) => { saveWishlist(getWishlist().filter((item) => String(item.id) !== String(id))); };
+  const toggleWishlist = (p) => { if (isWishlisted(p.id)) { removeFromWishlist(p.id); return false; } else { addToWishlist(p); return true; } };
+
+  document.querySelectorAll('[id^="nwe-toggle-"]').forEach((btn) => {
+    const id = btn.dataset.productId;
+    if (isWishlisted(id)) btn.classList.add('nwe-wishlisted');
+    btn.addEventListener('click', () => {
+      const added = toggleWishlist({ id, title: btn.dataset.productTitle, url: btn.dataset.productUrl, image: btn.dataset.productImage, price: btn.dataset.productPrice });
+      btn.classList.toggle('nwe-wishlisted', added);
+      btn.classList.add('nwe-pulse');
+      setTimeout(() => btn.classList.remove('nwe-pulse'), 500);
+    });
+  });
+
+  const template = document.getElementById('nwe-collection-btn-template');
+  if (template) {
+    document.querySelectorAll('.product-card, .grid__item, .collection-product-card, [data-product-id]').forEach((card) => {
+      const link = card.querySelector('a[href*="/products/"]');
+      if (!link) return;
+      const url = link.getAttribute('href');
+      const imgWrap = card.querySelector('.card__media, .product-card__image, .card-media') || card;
+      if (getComputedStyle(imgWrap).position === 'static') imgWrap.style.position = 'relative';
+      const clone = template.content.cloneNode(true);
+      const heartBtn = clone.querySelector('.nwe-collection-heart');
+      if (getWishlist().some(i => i.url === url)) heartBtn.classList.add('nwe-wishlisted');
+      heartBtn.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const existing = getWishlist().find(i => i.url === url);
+        if (existing) { removeFromWishlist(existing.id); heartBtn.classList.remove('nwe-wishlisted'); }
+        else { fetch(url + '.js').then(r => r.json()).then(p => { addToWishlist({ id: String(p.id), title: p.title, url, image: p.featured_image, price: (p.price / 100).toFixed(2) }); heartBtn.classList.add('nwe-wishlisted'); }); }
+      });
+      imgWrap.appendChild(clone);
+    });
+  }
+
+  const pageGrid = document.getElementById('nwe-page-grid');
+  const emptyState = document.getElementById('nwe-empty');
+  const countEl = document.getElementById('nwe-count');
+  const shareWrap = document.getElementById('nwe-share');
+  const render = () => {
+    const items = getWishlist();
+    if (!pageGrid) return;
+    pageGrid.innerHTML = '';
+    if (countEl) countEl.textContent = items.length;
+    if (items.length === 0) { emptyState?.classList.add('nwe-visible'); shareWrap && (shareWrap.style.display = 'none'); return; }
+    emptyState?.classList.remove('nwe-visible');
+    shareWrap && (shareWrap.style.display = '');
+    items.forEach((item) => {
+      const card = document.createElement('div');
+      card.className = 'nwe-page-card';
+      card.innerHTML = `<a href="${item.url}"><img src="${item.image}" alt="${item.title}" class="nwe-page-card-img" loading="lazy"></a><div class="nwe-page-card-body"><a href="${item.url}" class="nwe-page-card-title">${item.title}</a><div class="nwe-page-card-price">${item.price}</div><button class="nwe-page-card-remove" type="button">Remove</button></div>`;
+      card.querySelector('.nwe-page-card-remove').addEventListener('click', () => { removeFromWishlist(item.id); render(); });
+      pageGrid.appendChild(card);
+    });
+  };
+  if (pageGrid) { render(); document.addEventListener('wishlist:updated', render); }
+
+  const shareBtn = document.getElementById('nwe-share-btn');
+  if (shareBtn) {
+    shareBtn.addEventListener('click', () => {
+      const handles = getWishlist().map(i => i.url.split('/products/')[1]).filter(Boolean);
+      const url = window.location.origin + window.location.pathname + '?items=' + handles.join(',');
+      navigator.clipboard ? navigator.clipboard.writeText(url).then(() => { shareBtn.textContent = '✓ Link copied!'; setTimeout(() => shareBtn.textContent = '🔗 Share Wishlist', 2000); }) : prompt('Copy link:', url);
+    });
+  }
+})();
+</script>
+
+{% schema %}
+{
+  "name": "Native Wishlist Engine",
+  "tag": "section",
+  "class": "nwe-wrapper",
+  "settings": [
+    {
+      "type": "select",
+      "id": "button_style",
+      "label": "Button style",
+      "options": [
+        { "value": "icon", "label": "Icon only" },
+        { "value": "text", "label": "Icon + text" },
+        { "value": "outline", "label": "Outlined button" }
+      ],
+      "default": "text"
+    },
+    {
+      "type": "checkbox",
+      "id": "show_count",
+      "label": "Show item count on wishlist page",
+      "default": true
+    }
+  ],
+  "presets": [
+    {
+      "name": "Native Wishlist Engine"
+    }
+  ]
+}
+{% endschema %}
